@@ -158,7 +158,7 @@ impl Levels {
 }
 
 #[inline(always)]
-fn vec_as_str(data: &Vec<u8>) -> String {
+fn vec_as_str(data: &[u8]) -> String {
     String::from_utf8(data.to_vec()).unwrap()
 }
 
@@ -440,7 +440,9 @@ impl LevelData {
         let mut groups = HashSet::new();
 
         for object in self.objects.iter() {
-            groups.extend(object.config.groups.iter());
+            if let Some(crate::gdobj::GDValue::GroupList(v)) = object.get_property(crate::gdobj::ids::properties::GROUPS) {
+                groups.extend(v.iter().copied());
+            }
         }
         let mut arr: Vec<Group> = groups.into_iter().collect();
         arr.sort();
@@ -449,7 +451,7 @@ impl LevelData {
 
     /// Returns a list of all the groups that do not contain any objects
     pub fn get_unused_groups(&self) -> Vec<Group> {
-        let all: BTreeSet<Group> = (1..10000).map(|id| Group::Regular(id)).collect();
+        let all: BTreeSet<Group> = (1..10000).map(Group::Regular).collect();
         let used: BTreeSet<Group> = self.get_used_groups().into_iter().collect();
 
         all.difference(&used).cloned().collect::<Vec<Group>>()
@@ -474,14 +476,14 @@ impl LevelData {
             })
             .collect::<Vec<u16>>();
 
-        let mut groups = Vec::with_capacity(self.objects.len());
+        let mut groups: Vec<i16> = Vec::with_capacity(self.objects.len());
 
         for object in self.objects.iter() {
             for p in group_properties.iter() {
                 if let Some(val) = object.get_property(*p) {
                     match val {
-                        crate::gdobj::GDValue::Group(g) => groups.push(g),
-                        crate::gdobj::GDValue::GroupList(gs) => groups.extend(gs.to_vec()),
+                        crate::gdobj::GDValue::Group(g) => groups.push(*g),
+                        crate::gdobj::GDValue::GroupList(gs) => groups.extend(gs.iter().map(|g| g.id())),
                         _ => {}
                     }
                 }

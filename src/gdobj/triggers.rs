@@ -3,7 +3,7 @@
 //! **This file is incomplete. More triggers will be added in the future.**
 
 use crate::gdobj::{
-    Anim, ColourChannel, Event, ExtraID2, GDObjConfig, GDObject, GDValue, Item, MoveEasing,
+    Anim, ColourChannel, Event, ExtraID2, GDObject, GDValue, Item, MoveEasing,
     ids::{
         objects::{
             BG_EFFECT_OFF, BG_EFFECT_ON, BG_SPEED_CONFIG, CAMERA_GUIDE, COLLISION_BLOCK,
@@ -271,9 +271,10 @@ pub struct HSVColour {
     pub static_bright_scalar: bool,
 }
 
-impl HSVColour {
-    pub fn to_string(&self) -> String {
-        format!(
+impl std::fmt::Display for HSVColour {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
             "{}a{}a{}a{}a{}",
             self.hue_shift,
             self.saturation_mult,
@@ -322,6 +323,12 @@ pub struct PulseHSV {
     pub hsv_config: HSVColour,
     pub use_static_hsv: bool,
     pub colour_id: ColourChannel,
+}
+
+impl std::fmt::Display for PulseHSV {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.hsv_config)
+    }
 }
 
 /// Config struct for copy colour options
@@ -376,7 +383,6 @@ pub struct RotationAim {
 /// * `dynamic`: Updates location of the target group in real time for target/directional move modes.
 /// * `easing`: Optional easing and easing rate (default: 2) tuple.
 pub fn move_trigger(
-    config: &GDObjConfig,
     move_config: MoveMode,
     time: f64,
     target_group: i16,
@@ -384,78 +390,65 @@ pub fn move_trigger(
     dynamic: bool,
     easing: Option<(MoveEasing, f64)>,
 ) -> GDObject {
-    // aim: target group 2
-    let mut properties = vec![
-        (TARGET_ITEM, GDValue::Group(target_group)),
-        (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(time)),
-        (SMALL_STEP, GDValue::Bool(true)),
-        (DYNAMIC_MOVE, GDValue::Bool(dynamic)),
-        (SILENT_MOVE, GDValue::Bool(silent)),
-    ];
+    let mut obj = GDObject::from_id(TRIGGER_MOVE);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(time));
+    obj.set_property(SMALL_STEP, GDValue::Bool(true));
+    obj.set_property(DYNAMIC_MOVE, GDValue::Bool(dynamic));
+    obj.set_property(SILENT_MOVE, GDValue::Bool(silent));
 
-    add_easing(&mut properties, easing);
+    add_easing_obj(&mut obj, easing);
 
     match move_config {
-        MoveMode::Default(config) => {
-            if let Some(lock) = config.x_lock {
-                properties.push((
-                    match lock {
-                        MoveLock::Player => FOLLOW_PLAYERS_X_MOVEMENT,
-                        MoveLock::Camera => FOLLOW_CAMERAS_X_MOVEMENT,
-                    },
-                    GDValue::Int(1),
-                ));
-                properties.push((X_MOVEMENT_MULTIPLIER, GDValue::Float(config.dx)));
+        MoveMode::Default(cfg) => {
+            if let Some(lock) = cfg.x_lock {
+                obj.set_property(match lock {
+                    MoveLock::Player => FOLLOW_PLAYERS_X_MOVEMENT,
+                    MoveLock::Camera => FOLLOW_CAMERAS_X_MOVEMENT,
+                }, GDValue::Int(1));
+                obj.set_property(X_MOVEMENT_MULTIPLIER, GDValue::Float(cfg.dx));
             } else {
-                properties.push((MOVE_UNITS_X, GDValue::Int(config.dx as i32)));
+                obj.set_property(MOVE_UNITS_X, GDValue::Int(cfg.dx as i32));
             }
-
-            if let Some(lock) = config.y_lock {
-                properties.push((
-                    match lock {
-                        MoveLock::Player => FOLLOW_PLAYERS_Y_MOVEMENT,
-                        MoveLock::Camera => FOLLOW_CAMERAS_Y_MOVEMENT,
-                    },
-                    GDValue::Int(1),
-                ));
-                properties.push((Y_MOVEMENT_MULTIPLIER, GDValue::Float(config.dy)));
+            if let Some(lock) = cfg.y_lock {
+                obj.set_property(match lock {
+                    MoveLock::Player => FOLLOW_PLAYERS_Y_MOVEMENT,
+                    MoveLock::Camera => FOLLOW_CAMERAS_Y_MOVEMENT,
+                }, GDValue::Int(1));
+                obj.set_property(Y_MOVEMENT_MULTIPLIER, GDValue::Float(cfg.dy));
             } else {
-                properties.push((MOVE_UNITS_Y, GDValue::Int(config.dy as i32)));
+                obj.set_property(MOVE_UNITS_Y, GDValue::Int(cfg.dy as i32));
             }
         }
-        MoveMode::Targeting(config) => {
-            properties.push((TARGET_MOVE_MODE, GDValue::Int(1)));
-            if let Some(id) = config.center_group_id {
-                properties.push((CENTER_GROUP_ID, GDValue::Group(id)));
+        MoveMode::Targeting(cfg) => {
+            obj.set_property(TARGET_MOVE_MODE, GDValue::Int(1));
+            if let Some(id) = cfg.center_group_id {
+                obj.set_property(CENTER_GROUP_ID, GDValue::Group(id));
             }
-
-            if let Some(axis) = config.axis_only {
-                properties.push((TARGET_MOVE_MODE_AXIS_LOCK, GDValue::Int(axis as i32)));
+            if let Some(axis) = cfg.axis_only {
+                obj.set_property(TARGET_MOVE_MODE_AXIS_LOCK, GDValue::Int(axis as i32));
             }
-
-            match config.target_group_id {
-                MoveTarget::Player1 => properties.push((CONTROLLING_PLAYER_1, GDValue::Int(1))),
-                MoveTarget::Player2 => properties.push((CONTROLLING_PLAYER_2, GDValue::Int(1))),
-                MoveTarget::Group(id) => properties.push((TARGET_ITEM_2, GDValue::Group(id))),
+            match cfg.target_group_id {
+                MoveTarget::Player1 => obj.set_property(CONTROLLING_PLAYER_1, GDValue::Int(1)),
+                MoveTarget::Player2 => obj.set_property(CONTROLLING_PLAYER_2, GDValue::Int(1)),
+                MoveTarget::Group(id) => obj.set_property(TARGET_ITEM_2, GDValue::Group(id)),
             };
         }
-        MoveMode::Directional(config) => {
-            if let Some(id) = config.center_group_id {
-                properties.push((CENTER_GROUP_ID, GDValue::Group(id)));
+        MoveMode::Directional(cfg) => {
+            if let Some(id) = cfg.center_group_id {
+                obj.set_property(CENTER_GROUP_ID, GDValue::Group(id));
             }
-
-            match config.target_group_id {
-                MoveTarget::Player1 => properties.push((CONTROLLING_PLAYER_1, GDValue::Int(1))),
-                MoveTarget::Player2 => properties.push((CONTROLLING_PLAYER_2, GDValue::Int(1))),
-                MoveTarget::Group(id) => properties.push((TARGET_ITEM_2, GDValue::Group(id))),
+            match cfg.target_group_id {
+                MoveTarget::Player1 => obj.set_property(CONTROLLING_PLAYER_1, GDValue::Int(1)),
+                MoveTarget::Player2 => obj.set_property(CONTROLLING_PLAYER_2, GDValue::Int(1)),
+                MoveTarget::Group(id) => obj.set_property(TARGET_ITEM_2, GDValue::Group(id)),
             };
-
-            properties.push((DIRECTIONAL_MOVE_MODE, GDValue::Int(1)));
-            properties.push((DIRECTIONAL_MODE_DISTANCE, GDValue::Int(config.distance)));
+            obj.set_property(DIRECTIONAL_MOVE_MODE, GDValue::Int(1));
+            obj.set_property(DIRECTIONAL_MODE_DISTANCE, GDValue::Int(cfg.distance));
         }
     }
 
-    GDObject::new(TRIGGER_MOVE, config, properties)
+    obj
 }
 
 /// Returns a start pos object
@@ -474,7 +467,6 @@ pub fn move_trigger(
 /// * `target_channel`: Target channel (once again, I don't know); Default: 0
 /// * `disabled`: Disabled startpos? Default: false
 pub fn start_pos(
-    config: &GDObjConfig,
     start_speed: StartingSpeed,
     starting_gamemode: Gamemode,
     starting_as_mini: bool,
@@ -487,45 +479,19 @@ pub fn start_pos(
     target_channel: i32,
     disabled: bool,
 ) -> GDObject {
-    GDObject::new(
-        START_POS,
-        config,
-        vec![
-            (STARTING_SPEED, GDValue::Int(start_speed as i32)),
-            (STARTING_GAMEMODE, GDValue::Int(starting_gamemode as i32)),
-            (STARTING_IN_MINI_MODE, GDValue::Bool(starting_as_mini)),
-            (STARTING_IN_DUAL_MODE, GDValue::Bool(starting_as_dual)),
-            (IS_DISABLED, GDValue::Bool(disabled)),
-            (STARTING_IN_MIRROR_MODE, GDValue::Bool(starting_mirrored)),
-            (ROTATE_GAMEPLAY, GDValue::Bool(rotate_gameplay)),
-            (REVERSE_GAMEPLAY, GDValue::Bool(reverse_gameplay)),
-            (TARGET_ORDER, GDValue::Int(target_order)),
-            (TARGET_CHANNEL, GDValue::Int(target_channel)),
-            (RESET_CAMERA, GDValue::Bool(reset_camera)),
-            (10010, GDValue::Int(0)),
-            (10011, GDValue::String(String::new())),
-            (10022, GDValue::Int(0)),
-            (10023, GDValue::Int(0)),
-            (10024, GDValue::Int(0)),
-            (10027, GDValue::Int(1)),
-            (10031, GDValue::Int(1)),
-            (10032, GDValue::Int(1)),
-            (10033, GDValue::Int(1)),
-            (10034, GDValue::Int(1)),
-            (10036, GDValue::Int(0)),
-            (10037, GDValue::Int(1)),
-            (10038, GDValue::Int(1)),
-            (10039, GDValue::Int(1)),
-            (10040, GDValue::Int(1)),
-            (10041, GDValue::Int(1)),
-            (10042, GDValue::Int(1)),
-            (10043, GDValue::Int(0)),
-            (10044, GDValue::Int(0)),
-            (10045, GDValue::Int(1)),
-            (10046, GDValue::Int(0)),
-            (10009, GDValue::Int(1)),
-        ],
-    )
+    let mut obj = GDObject::from_id(START_POS);
+    obj.set_property(STARTING_SPEED, GDValue::Int(start_speed as i32));
+    obj.set_property(STARTING_GAMEMODE, GDValue::Int(starting_gamemode as i32));
+    obj.set_property(STARTING_IN_MINI_MODE, GDValue::Bool(starting_as_mini));
+    obj.set_property(STARTING_IN_DUAL_MODE, GDValue::Bool(starting_as_dual));
+    obj.set_property(IS_DISABLED, GDValue::Bool(disabled));
+    obj.set_property(STARTING_IN_MIRROR_MODE, GDValue::Bool(starting_mirrored));
+    obj.set_property(ROTATE_GAMEPLAY, GDValue::Bool(rotate_gameplay));
+    obj.set_property(REVERSE_GAMEPLAY, GDValue::Bool(reverse_gameplay));
+    obj.set_property(TARGET_ORDER, GDValue::Int(target_order));
+    obj.set_property(TARGET_CHANNEL, GDValue::Int(target_channel));
+    obj.set_property(RESET_CAMERA, GDValue::Bool(reset_camera));
+    obj
 }
 
 /// Returns a colour trigger
@@ -540,7 +506,6 @@ pub fn start_pos(
 /// * `use_player_col_2`: Use player colour 2 instead of the specified colour.
 /// * `copy_colour`: Optional [`CopyColourConfig`]
 pub fn colour_trigger(
-    config: &GDObjConfig,
     colour: (u8, u8, u8),
     channel: ColourChannel,
     fade_time: f64,
@@ -550,30 +515,26 @@ pub fn colour_trigger(
     use_player_col_2: bool,
     copy_colour: Option<CopyColourConfig>,
 ) -> GDObject {
-    let mut properties = vec![
-        (RED, GDValue::Int(colour.0 as i32)),
-        (GREEN, GDValue::Int(colour.1 as i32)),
-        (BLUE, GDValue::Int(colour.2 as i32)),
-        (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(fade_time)),
-        (USING_PLAYER_COLOUR_1, GDValue::Bool(use_player_col_1)),
-        (USING_PLAYER_COLOUR_2, GDValue::Bool(use_player_col_2)),
-        (COLOUR_CHANNEL, GDValue::Int(channel.as_i32())),
-        (OPACITY, GDValue::Float(opacity)),
-        (BLENDING_ENABLED, GDValue::Bool(blending)),
-    ];
-
-    if let Some(config) = copy_colour {
-        let cfg_string = config.hsv_config.to_string();
-        if !config.use_legacy_hsv {
-            properties.push((NO_LEGACY_HSV, GDValue::Bool(true)));
+    let mut obj = GDObject::from_id(TRIGGER_COLOUR);
+    obj.set_property(RED, GDValue::Int(colour.0 as i32));
+    obj.set_property(GREEN, GDValue::Int(colour.1 as i32));
+    obj.set_property(BLUE, GDValue::Int(colour.2 as i32));
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(fade_time));
+    obj.set_property(USING_PLAYER_COLOUR_1, GDValue::Bool(use_player_col_1));
+    obj.set_property(USING_PLAYER_COLOUR_2, GDValue::Bool(use_player_col_2));
+    obj.set_property(COLOUR_CHANNEL, GDValue::Int(channel.as_i32()));
+    obj.set_property(OPACITY, GDValue::Float(opacity));
+    obj.set_property(BLENDING_ENABLED, GDValue::Bool(blending));
+    if let Some(cc) = copy_colour {
+        let cfg_string = cc.hsv_config.to_string();
+        if !cc.use_legacy_hsv {
+            obj.set_property(NO_LEGACY_HSV, GDValue::Bool(true));
         }
-
-        properties.push((COPY_OPACITY, GDValue::Bool(config.copy_opacity)));
-        properties.push((COPY_COLOUR_SPECS, GDValue::String(cfg_string)));
-        properties.push((COPY_COLOUR_FROM_CHANNEL, GDValue::ColourChannel(channel)));
+        obj.set_property(COPY_OPACITY, GDValue::Bool(cc.copy_opacity));
+        obj.set_property(COPY_COLOUR_SPECS, GDValue::String(cfg_string));
+        obj.set_property(COPY_COLOUR_FROM_CHANNEL, GDValue::ColourChannel(channel));
     }
-
-    GDObject::new(TRIGGER_COLOUR, config, properties)
+    obj
 }
 
 /// Returns a pulse trigger
@@ -587,7 +548,6 @@ pub fn colour_trigger(
 /// * `pulse_target`: Target group/channel of pulse. See [`PulseTarget`]
 /// * `pulse_mode`: Colour settings of this pulse. See [`PulseMode`]
 pub fn pulse_trigger(
-    config: &GDObjConfig,
     pulse_fade_in_time: f64,
     pulse_hold_time: f64,
     pulse_fade_out_time: f64,
@@ -595,46 +555,32 @@ pub fn pulse_trigger(
     pulse_target: PulseTarget,
     pulse_mode: PulseMode,
 ) -> GDObject {
-    let mut properties = vec![
-        (PULSE_FADE_IN_TIME, GDValue::Float(pulse_fade_in_time)),
-        (PULSE_HOLD_TIME, GDValue::Float(pulse_hold_time)),
-        (PULSE_FADE_OUT_TIME, GDValue::Float(pulse_fade_out_time)),
-        (EXCLUSIVE_PULSE_MODE, GDValue::Bool(exclusive_pulse)),
-    ];
+    let mut obj = GDObject::from_id(TRIGGER_PULSE);
+    obj.set_property(PULSE_FADE_IN_TIME, GDValue::Float(pulse_fade_in_time));
+    obj.set_property(PULSE_HOLD_TIME, GDValue::Float(pulse_hold_time));
+    obj.set_property(PULSE_FADE_OUT_TIME, GDValue::Float(pulse_fade_out_time));
+    obj.set_property(EXCLUSIVE_PULSE_MODE, GDValue::Bool(exclusive_pulse));
     match pulse_target {
-        PulseTarget::Channel(c) => properties.push((TARGET_ITEM, GDValue::Group(c.channel_id))),
+        PulseTarget::Channel(c) => obj.set_property(TARGET_ITEM, GDValue::Group(c.channel_id)),
         PulseTarget::Group(g) => {
-            properties.extend_from_slice(&[
-                (
-                    PULSE_DETAIL_COLOUR_ONLY,
-                    GDValue::Bool(g.detail_colour_only),
-                ),
-                (PULSE_MAIN_COLOUR_ONLY, GDValue::Bool(g.main_colour_only)),
-                (PULSE_GROUP, GDValue::Group(g.group_id)),
-            ]);
+            obj.set_property(PULSE_DETAIL_COLOUR_ONLY, GDValue::Bool(g.detail_colour_only));
+            obj.set_property(PULSE_MAIN_COLOUR_ONLY, GDValue::Bool(g.main_colour_only));
+            obj.set_property(PULSE_GROUP, GDValue::Group(g.group_id));
         }
     }
-
     match pulse_mode {
         PulseMode::Colour(c) => {
-            properties.extend_from_slice(&[
-                (RED, GDValue::Int(c.red as i32)),
-                (GREEN, GDValue::Int(c.green as i32)),
-                (BLUE, GDValue::Int(c.blue as i32)),
-            ]);
+            obj.set_property(RED, GDValue::Int(c.red as i32));
+            obj.set_property(GREEN, GDValue::Int(c.green as i32));
+            obj.set_property(BLUE, GDValue::Int(c.blue as i32));
         }
         PulseMode::HSV(h) => {
-            properties.extend_from_slice(&[
-                (NO_LEGACY_HSV, GDValue::Bool(h.use_static_hsv)),
-                (COPY_COLOUR_SPECS, GDValue::String(h.hsv_config.to_string())),
-                (
-                    COPY_COLOUR_FROM_CHANNEL,
-                    GDValue::ColourChannel(h.colour_id),
-                ),
-            ]);
+            obj.set_property(NO_LEGACY_HSV, GDValue::Bool(h.use_static_hsv));
+            obj.set_property(COPY_COLOUR_SPECS, GDValue::String(h.to_string()));
+            obj.set_property(COPY_COLOUR_FROM_CHANNEL, GDValue::ColourChannel(h.colour_id));
         }
     }
-    GDObject::new(TRIGGER_PULSE, config, properties)
+    obj
 }
 
 /// Returns a stop trigger
@@ -645,20 +591,15 @@ pub fn pulse_trigger(
 /// * `use_control_id`: Only stops certain triggers within a group if enabled.
 #[inline(always)]
 pub fn stop_trigger(
-    config: &GDObjConfig,
     target_group: i16,
     stop_mode: StopMode,
     use_control_id: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_STOP,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (USE_CONTROL_ID, GDValue::Bool(use_control_id)),
-            (STOP_MODE, GDValue::Int(stop_mode as i32)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_STOP);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(USE_CONTROL_ID, GDValue::Bool(use_control_id));
+    obj.set_property(STOP_MODE, GDValue::Int(stop_mode as i32));
+    obj
 }
 
 /// Returns an alpha trigger
@@ -670,20 +611,15 @@ pub fn stop_trigger(
 /// * `fade_time`: Time to fade to the opacity
 #[inline(always)]
 pub fn alpha_trigger(
-    config: &GDObjConfig,
     target_group: i16,
     opacity: f64,
     fade_time: f64,
 ) -> GDObject {
-    GDObject::new(
-        1007,
-        config,
-        vec![
-            (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(fade_time)),
-            (OPACITY, GDValue::Float(opacity)),
-            (TARGET_ITEM, GDValue::Group(target_group)),
-        ],
-    )
+    let mut obj = GDObject::from_id(1007);
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(fade_time));
+    obj.set_property(OPACITY, GDValue::Float(opacity));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj
 }
 
 /// Returns a toggle trigger
@@ -693,15 +629,11 @@ pub fn alpha_trigger(
 /// * `target_group`: Target group to stop/pause/resume
 /// * `activate_group`: Active group instead of deactivating?
 #[inline(always)]
-pub fn toggle_trigger(config: &GDObjConfig, target_group: i16, activate_group: bool) -> GDObject {
-    GDObject::new(
-        TRIGGER_TOGGLE,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (ACTIVATE_GROUP, GDValue::Bool(activate_group)),
-        ],
-    )
+pub fn toggle_trigger(target_group: i16, activate_group: bool) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_TOGGLE);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(ACTIVATE_GROUP, GDValue::Bool(activate_group));
+    obj
 }
 
 /// Returns a transition object
@@ -711,21 +643,18 @@ pub fn toggle_trigger(config: &GDObjConfig, target_group: i16, activate_group: b
 /// * `mode`: Mode for transition (enter/exit only). See [`TransitionMode`] struct
 /// * `target_channel`: Optional target channel argument which specifies a channel for this transition.
 pub fn transition_object(
-    config: &GDObjConfig,
     transition: TransitionType,
     mode: TransitionMode,
     target_channel: Option<i32>,
 ) -> GDObject {
-    let mut properties = vec![];
-
+    let mut obj = GDObject::from_id(transition as i32);
     if mode != TransitionMode::Both {
-        properties.push((ENTEREXIT_TRANSITION_CONFIG, GDValue::Int(mode as i32)));
+        obj.set_property(ENTEREXIT_TRANSITION_CONFIG, GDValue::Int(mode as i32));
     }
     if let Some(channel) = target_channel {
-        properties.push((TARGET_TRANSITION_CHANNEL, GDValue::Int(channel)));
+        obj.set_property(TARGET_TRANSITION_CHANNEL, GDValue::Int(channel));
     }
-
-    GDObject::new(transition as i32, config, properties)
+    obj
 }
 
 // misc stuff
@@ -734,8 +663,8 @@ pub fn transition_object(
 /// # Arguments
 /// * `config`: General object options, such as position and scale
 #[inline(always)]
-pub fn reverse_gameplay(config: &GDObjConfig) -> GDObject {
-    GDObject::new(TRIGGER_REVERSE_GAMEPLAY, config, vec![])
+pub fn reverse_gameplay() -> GDObject {
+    GDObject::from_id(TRIGGER_REVERSE_GAMEPLAY)
 }
 
 /// Returns a link visible trigger
@@ -743,12 +672,10 @@ pub fn reverse_gameplay(config: &GDObjConfig) -> GDObject {
 /// * `config`: General object options, such as position and scale
 /// * `target_group`: group that is linked visibly
 #[inline(always)]
-pub fn link_visible(config: &GDObjConfig, target_group: i16) -> GDObject {
-    GDObject::new(
-        TRIGGER_LINK_VISIBLE,
-        config,
-        vec![(TARGET_ITEM, GDValue::Group(target_group))],
-    )
+pub fn link_visible(target_group: i16) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_LINK_VISIBLE);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj
 }
 
 /// Returns a timewarp trigger
@@ -756,60 +683,58 @@ pub fn link_visible(config: &GDObjConfig, target_group: i16) -> GDObject {
 /// * `config`: General object options, such as position and scale
 /// * `time_scale`: How much to speed up/slow down time by. 1.0 is the default
 #[inline(always)]
-pub fn timewarp(config: &GDObjConfig, time_scale: f64) -> GDObject {
-    GDObject::new(
-        TRIGGER_TIME_WARP,
-        config,
-        vec![(TIMEWARP_AMOUNT, GDValue::Float(time_scale))],
-    )
+pub fn timewarp(time_scale: f64) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_TIME_WARP);
+    obj.set_property(TIMEWARP_AMOUNT, GDValue::Float(time_scale));
+    obj
 }
 
 /// Returns a trigger that shows the player
 /// # Arguments
 /// * `config`: General object options, such as position and scale
 #[inline(always)]
-pub fn show_player(config: &GDObjConfig) -> GDObject {
-    GDObject::new(1613, config, vec![])
+pub fn show_player() -> GDObject {
+    GDObject::from_id(1613)
 }
 
 /// Returns a trigger that hides the player
 /// # Arguments
 /// * `config`: General object options, such as position and scale
 #[inline(always)]
-pub fn hide_player(config: &GDObjConfig) -> GDObject {
-    GDObject::new(1612, config, vec![])
+pub fn hide_player() -> GDObject {
+    GDObject::from_id(1612)
 }
 
 /// Returns a trigger that shows the player trail
 /// # Arguments
 /// * `config`: General object options, such as position and scale
 #[inline(always)]
-pub fn show_player_trail(config: &GDObjConfig) -> GDObject {
-    GDObject::new(ENABLE_PLAYER_TRAIL, config, vec![])
+pub fn show_player_trail() -> GDObject {
+    GDObject::from_id(ENABLE_PLAYER_TRAIL)
 }
 
 /// Returns a trigger that hides the player trail
 /// # Arguments
 /// * `config`: General object options, such as position and scale\
 #[inline(always)]
-pub fn hide_player_trail(config: &GDObjConfig) -> GDObject {
-    GDObject::new(DISABLE_PLAYER_TRAIL, config, vec![])
+pub fn hide_player_trail() -> GDObject {
+    GDObject::from_id(DISABLE_PLAYER_TRAIL)
 }
 
 /// Returns a trigger that enables the background effect
 /// # Arguments
 /// * `config`: General object options, such as position and scale
 #[inline(always)]
-pub fn bg_effect_on(config: &GDObjConfig) -> GDObject {
-    GDObject::new(BG_EFFECT_ON, config, vec![])
+pub fn bg_effect_on() -> GDObject {
+    GDObject::from_id(BG_EFFECT_ON)
 }
 
 /// Returns a trigger that disables the background effect
 /// # Arguments
 /// * `config`: General object options, such as position and scale
 #[inline(always)]
-pub fn bg_effect_off(config: &GDObjConfig) -> GDObject {
-    GDObject::new(BG_EFFECT_OFF, config, vec![])
+pub fn bg_effect_off() -> GDObject {
+    GDObject::from_id(BG_EFFECT_OFF)
 }
 
 /// Returns a group reset trigger
@@ -817,12 +742,10 @@ pub fn bg_effect_off(config: &GDObjConfig) -> GDObject {
 /// * `config`: General object options, such as position and scale
 /// * `target_group`: group that is to be reset
 #[inline(always)]
-pub fn group_reset(config: &GDObjConfig, target_group: i16) -> GDObject {
-    GDObject::new(
-        TRIGGER_RESET_GROUP,
-        config,
-        vec![(TARGET_ITEM, GDValue::Group(target_group))],
-    )
+pub fn group_reset(target_group: i16) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_RESET_GROUP);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj
 }
 
 /// Returns a shake trigger
@@ -833,20 +756,15 @@ pub fn group_reset(config: &GDObjConfig, target_group: i16) -> GDObject {
 /// * `duration`: Total duration of shaking
 #[inline(always)]
 pub fn shake_trigger(
-    config: &GDObjConfig,
     strength: i32,
     interval: f64,
     duration: f64,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_SHAKE,
-        config,
-        vec![
-            (SHAKE_STRENGTH, GDValue::Int(strength)),
-            (SHAKE_INTERVAL, GDValue::Float(interval)),
-            (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(duration)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_SHAKE);
+    obj.set_property(SHAKE_STRENGTH, GDValue::Int(strength));
+    obj.set_property(SHAKE_INTERVAL, GDValue::Float(interval));
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(duration));
+    obj
 }
 
 /// Returns a background speed config trigger
@@ -855,15 +773,11 @@ pub fn shake_trigger(
 /// * `mod_x`: X-axis speed of BG in terms of player speed. Default is 0.3
 /// * `mod_y`: Y-axis speed of BG in terms of player speed. Default is 0.5
 #[inline(always)]
-pub fn bg_speed(config: &GDObjConfig, mod_x: f64, mod_y: f64) -> GDObject {
-    GDObject::new(
-        BG_SPEED_CONFIG,
-        config,
-        vec![
-            (X_MOVEMENT_MULTIPLIER, GDValue::Float(mod_x)),
-            (Y_MOVEMENT_MULTIPLIER, GDValue::Float(mod_y)),
-        ],
-    )
+pub fn bg_speed(mod_x: f64, mod_y: f64) -> GDObject {
+    let mut obj = GDObject::from_id(BG_SPEED_CONFIG);
+    obj.set_property(X_MOVEMENT_MULTIPLIER, GDValue::Float(mod_x));
+    obj.set_property(Y_MOVEMENT_MULTIPLIER, GDValue::Float(mod_y));
+    obj
 }
 
 /// Returns a middleground speed config trigger
@@ -872,15 +786,11 @@ pub fn bg_speed(config: &GDObjConfig, mod_x: f64, mod_y: f64) -> GDObject {
 /// * `mod_x`: X-axis speed of MG in terms of player speed. Default is 0.3
 /// * `mod_y`: Y-axis speed of MG in terms of player speed. Default is 0.5
 #[inline(always)]
-pub fn mg_speed(config: &GDObjConfig, mod_x: f64, mod_y: f64) -> GDObject {
-    GDObject::new(
-        MG_SPEED_CONFIG,
-        config,
-        vec![
-            (X_MOVEMENT_MULTIPLIER, GDValue::Float(mod_x)),
-            (Y_MOVEMENT_MULTIPLIER, GDValue::Float(mod_y)),
-        ],
-    )
+pub fn mg_speed(mod_x: f64, mod_y: f64) -> GDObject {
+    let mut obj = GDObject::from_id(MG_SPEED_CONFIG);
+    obj.set_property(X_MOVEMENT_MULTIPLIER, GDValue::Float(mod_x));
+    obj.set_property(Y_MOVEMENT_MULTIPLIER, GDValue::Float(mod_y));
+    obj
 }
 
 /// Returns a player control trigger
@@ -894,7 +804,6 @@ pub fn mg_speed(config: &GDObjConfig, mod_x: f64, mod_y: f64) -> GDObject {
 /// * `stop_slide`: Stops the player from sliding after a force
 #[inline(always)]
 pub fn player_control(
-    config: &GDObjConfig,
     p1: bool,
     p2: bool,
     stop_jump: bool,
@@ -902,18 +811,14 @@ pub fn player_control(
     stop_rotation: bool,
     stop_slide: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_PLAYER_CONTROL,
-        config,
-        vec![
-            (CONTROLLING_PLAYER_1, GDValue::Bool(p1)),
-            (CONTROLLING_PLAYER_2, GDValue::Bool(p2)),
-            (STOP_PLAYER_JUMP, GDValue::Bool(stop_jump)),
-            (STOP_PLAYER_MOVEMENT, GDValue::Bool(stop_move)),
-            (STOP_PLAYER_ROTATION, GDValue::Bool(stop_rotation)),
-            (STOP_PLAYER_SLIDING, GDValue::Bool(stop_slide)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_PLAYER_CONTROL);
+    obj.set_property(CONTROLLING_PLAYER_1, GDValue::Bool(p1));
+    obj.set_property(CONTROLLING_PLAYER_2, GDValue::Bool(p2));
+    obj.set_property(STOP_PLAYER_JUMP, GDValue::Bool(stop_jump));
+    obj.set_property(STOP_PLAYER_MOVEMENT, GDValue::Bool(stop_move));
+    obj.set_property(STOP_PLAYER_ROTATION, GDValue::Bool(stop_rotation));
+    obj.set_property(STOP_PLAYER_SLIDING, GDValue::Bool(stop_slide));
+    obj
 }
 
 /// Returns a gravity trigger
@@ -922,16 +827,15 @@ pub fn player_control(
 /// * `gravity`: how much gravity.
 /// * `target_player`: (Optional) Player target for this gravity trigger
 pub fn gravity_trigger(
-    config: &GDObjConfig,
     gravity: f64,
     target_player: Option<TargetPlayer>,
 ) -> GDObject {
-    let mut properties = vec![(GRAVITY, GDValue::Float(gravity))];
-
+    let mut obj = GDObject::from_id(TRIGGER_GRAVITY);
+    obj.set_property(GRAVITY, GDValue::Float(gravity));
     if let Some(player) = target_player {
-        properties.push((player as u16, GDValue::Bool(true)));
+        obj.set_property(player as u16, GDValue::Bool(true));
     }
-    GDObject::new(TRIGGER_GRAVITY, config, properties)
+    obj
 }
 
 /// Returns an end trigger
@@ -943,28 +847,23 @@ pub fn gravity_trigger(
 /// * `instant`: Teleoprts the player instead of doing the default end pull animation
 /// * `no_sfx`: Disables end sound effects
 pub fn end_trigger(
-    config: &GDObjConfig,
     spawn_id: Option<i16>,
     target_pos: Option<i16>,
     no_effects: bool,
     instant: bool,
     no_sfx: bool,
 ) -> GDObject {
-    let mut properties = vec![
-        (NO_END_EFFECTS, GDValue::Bool(no_effects)),
-        (INSTANT_END, GDValue::Bool(instant)),
-        (NO_END_SOUND_EFFECTS, GDValue::Bool(no_sfx)),
-    ];
-
+    let mut obj = GDObject::from_id(TRIGGER_END);
+    obj.set_property(NO_END_EFFECTS, GDValue::Bool(no_effects));
+    obj.set_property(INSTANT_END, GDValue::Bool(instant));
+    obj.set_property(NO_END_SOUND_EFFECTS, GDValue::Bool(no_sfx));
     if let Some(id) = spawn_id {
-        properties.push((TARGET_ITEM, GDValue::Group(id)));
+        obj.set_property(TARGET_ITEM, GDValue::Group(id));
     }
-
     if let Some(pos) = target_pos {
-        properties.push((TARGET_ITEM_2, GDValue::Group(pos)));
+        obj.set_property(TARGET_ITEM_2, GDValue::Group(pos));
     }
-
-    GDObject::new(TRIGGER_END, config, properties)
+    obj
 }
 
 // items and counters
@@ -978,35 +877,26 @@ pub fn end_trigger(
 /// * `seconds_only`: Show only seconds if timer?
 /// * `special_mode`: Other special mode of timer. See CounterMode struct.
 pub fn counter_object(
-    config: &GDObjConfig,
     item: Item,
     align: ItemAlign,
     seconds_only: bool,
 ) -> GDObject {
-    let mut properties = vec![
-        (SECONDS_ONLY, GDValue::Bool(seconds_only)),
-        (COUNTER_ALIGNMENT, GDValue::Int(align as i32)),
-    ];
-
+    let mut obj = GDObject::from_id(COUNTER);
+    obj.set_property(SECONDS_ONLY, GDValue::Bool(seconds_only));
+    obj.set_property(COUNTER_ALIGNMENT, GDValue::Int(align as i32));
     match item {
         Item::Attempts | Item::MainTime | Item::Points => {
-            properties.push((
-                SPECIAL_COUNTER_MODE,
-                GDValue::Int(item.as_special_mode_i32()),
-            ));
+            obj.set_property(SPECIAL_COUNTER_MODE, GDValue::Int(item.as_special_mode_i32()));
         }
         Item::Counter(c) => {
-            properties.push((INPUT_ITEM_1, GDValue::Item(c)));
+            obj.set_property(INPUT_ITEM_1, GDValue::Item(c));
         }
         Item::Timer(t) => {
-            properties.extend_from_slice(&[
-                (INPUT_ITEM_1, GDValue::Item(t)),
-                (IS_TIMER, GDValue::Bool(true)),
-            ]);
+            obj.set_property(INPUT_ITEM_1, GDValue::Item(t));
+            obj.set_property(IS_TIMER, GDValue::Bool(true));
         }
     }
-
-    GDObject::new(COUNTER, config, properties)
+    obj
 }
 
 /// Returns an item edit trigger
@@ -1025,7 +915,6 @@ pub fn counter_object(
 /// * `id_sign`: sign mode of the result after both operands are evaluated; see [`SignMode`] enum.
 /// * `result_sign`: sign mode of the final result; see [`SignMode`] enum.
 pub fn item_edit(
-    config: &GDObjConfig,
     operand1: Option<Item>,
     operand2: Option<Item>,
     target: Item,
@@ -1038,44 +927,29 @@ pub fn item_edit(
     id_sign: SignMode,
     result_sign: SignMode,
 ) -> GDObject {
-    // set default values
-    let mod_op = match multiply_mod {
-        true => Op::Mul,
-        false => Op::Div,
-    };
-    let id_op = match id_op {
-        Some(op) => op,
-        None => Op::Add,
-    };
+    let mod_op = if multiply_mod { Op::Mul } else { Op::Div };
+    let id_op = id_op.unwrap_or(Op::Add);
 
-    let mut properties = vec![
-        (TARGET_ITEM, GDValue::Item(target.id())),
-        (TARGET_ITEM_TYPE, GDValue::Int(target.get_type_as_i32())),
-        (MODIFIER, GDValue::Float(modifier)),
-        (LEFT_OPERATOR, GDValue::Int(assign_op as i32)),
-        (RIGHT_OPERATOR, GDValue::Int(id_op as i32)),
-        (COMPARE_OPERATOR, GDValue::Int(mod_op as i32)),
-        (LEFT_ROUND_MODE, GDValue::Int(id_rounding as i32)),
-        (RIGHT_ROUND_MODE, GDValue::Int(result_rounding as i32)),
-        (LEFT_SIGN_MODE, GDValue::Int(id_sign as i32)),
-        (RIGHT_SIGN_MODE, GDValue::Int(result_sign as i32)),
-    ];
-
+    let mut obj = GDObject::from_id(TRIGGER_ITEM_EDIT);
+    obj.set_property(TARGET_ITEM, GDValue::Item(target.id()));
+    obj.set_property(TARGET_ITEM_TYPE, GDValue::Int(target.get_type_as_i32()));
+    obj.set_property(MODIFIER, GDValue::Float(modifier));
+    obj.set_property(LEFT_OPERATOR, GDValue::Int(assign_op as i32));
+    obj.set_property(RIGHT_OPERATOR, GDValue::Int(id_op as i32));
+    obj.set_property(COMPARE_OPERATOR, GDValue::Int(mod_op as i32));
+    obj.set_property(LEFT_ROUND_MODE, GDValue::Int(id_rounding as i32));
+    obj.set_property(RIGHT_ROUND_MODE, GDValue::Int(result_rounding as i32));
+    obj.set_property(LEFT_SIGN_MODE, GDValue::Int(id_sign as i32));
+    obj.set_property(RIGHT_SIGN_MODE, GDValue::Int(result_sign as i32));
     if let Some(item) = operand1 {
-        properties.extend_from_slice(&[
-            (INPUT_ITEM_1, GDValue::Item(item.id())),
-            (FIRST_ITEM_TYPE, GDValue::Int(item.get_type_as_i32())),
-        ]);
+        obj.set_property(INPUT_ITEM_1, GDValue::Item(item.id()));
+        obj.set_property(FIRST_ITEM_TYPE, GDValue::Int(item.get_type_as_i32()));
     }
-
     if let Some(item) = operand2 {
-        properties.extend_from_slice(&[
-            (INPUT_ITEM_2, GDValue::Item(item.id())),
-            (SECOND_ITEM_TYPE, GDValue::Int(item.get_type_as_i32())),
-        ]);
+        obj.set_property(INPUT_ITEM_2, GDValue::Item(item.id()));
+        obj.set_property(SECOND_ITEM_TYPE, GDValue::Int(item.get_type_as_i32()));
     }
-
-    GDObject::new(TRIGGER_ITEM_EDIT, config, properties)
+    obj
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1127,7 +1001,6 @@ impl From<Item> for CompareOperand {
 ///
 /// \*The modifier operators describe how the modifier interacts with the item, except for setting the item
 pub fn item_compare(
-    config: &GDObjConfig,
     true_id: i16,
     false_id: i16,
     lhs: CompareOperand,
@@ -1135,38 +1008,24 @@ pub fn item_compare(
     compare_op: CompareOp,
     tolerance: f64,
 ) -> GDObject {
-    let properties = vec![
-        (TARGET_ITEM, GDValue::Item(true_id)),
-        (TARGET_ITEM_2, GDValue::Item(false_id)),
-        // ids
-        (INPUT_ITEM_1, GDValue::Item(lhs.operand_item.id())),
-        (INPUT_ITEM_2, GDValue::Item(rhs.operand_item.id())),
-        // types
-        (
-            FIRST_ITEM_TYPE,
-            GDValue::Int(lhs.operand_item.get_type_as_i32()),
-        ),
-        (
-            SECOND_ITEM_TYPE,
-            GDValue::Int(rhs.operand_item.get_type_as_i32()),
-        ),
-        // modifiers
-        (MODIFIER, GDValue::Float(lhs.modifier)),
-        (SECOND_MODIFIER, GDValue::Float(rhs.modifier)),
-        // modifiers ops
-        (LEFT_OPERATOR, GDValue::Int(lhs.mod_op as i32)),
-        (RIGHT_OPERATOR, GDValue::Int(rhs.mod_op as i32)),
-        (COMPARE_OPERATOR, GDValue::Int(compare_op as i32)),
-        (TOLERANCE, GDValue::Float(tolerance)),
-        // round modes
-        (LEFT_ROUND_MODE, GDValue::Int(lhs.rounding as i32)),
-        (RIGHT_ROUND_MODE, GDValue::Int(rhs.rounding as i32)),
-        // sign modes
-        (LEFT_SIGN_MODE, GDValue::Int(lhs.rounding as i32)),
-        (RIGHT_SIGN_MODE, GDValue::Int(rhs.rounding as i32)),
-    ];
-
-    GDObject::new(TRIGGER_ITEM_COMPARE, config, properties)
+    let mut obj = GDObject::from_id(TRIGGER_ITEM_COMPARE);
+    obj.set_property(TARGET_ITEM, GDValue::Item(true_id));
+    obj.set_property(TARGET_ITEM_2, GDValue::Item(false_id));
+    obj.set_property(INPUT_ITEM_1, GDValue::Item(lhs.operand_item.id()));
+    obj.set_property(INPUT_ITEM_2, GDValue::Item(rhs.operand_item.id()));
+    obj.set_property(FIRST_ITEM_TYPE, GDValue::Int(lhs.operand_item.get_type_as_i32()));
+    obj.set_property(SECOND_ITEM_TYPE, GDValue::Int(rhs.operand_item.get_type_as_i32()));
+    obj.set_property(MODIFIER, GDValue::Float(lhs.modifier));
+    obj.set_property(SECOND_MODIFIER, GDValue::Float(rhs.modifier));
+    obj.set_property(LEFT_OPERATOR, GDValue::Int(lhs.mod_op as i32));
+    obj.set_property(RIGHT_OPERATOR, GDValue::Int(rhs.mod_op as i32));
+    obj.set_property(COMPARE_OPERATOR, GDValue::Int(compare_op as i32));
+    obj.set_property(TOLERANCE, GDValue::Float(tolerance));
+    obj.set_property(LEFT_ROUND_MODE, GDValue::Int(lhs.rounding as i32));
+    obj.set_property(RIGHT_ROUND_MODE, GDValue::Int(rhs.rounding as i32));
+    obj.set_property(LEFT_SIGN_MODE, GDValue::Int(lhs.rounding as i32));
+    obj.set_property(RIGHT_SIGN_MODE, GDValue::Int(rhs.rounding as i32));
+    obj
 }
 
 /// Returns a persistent item trigger
@@ -1178,24 +1037,19 @@ pub fn item_compare(
 /// * `target_all`: Target all persistent items?
 /// * `reset`: Reset item(s) to 0?
 pub fn persistent_item(
-    config: &GDObjConfig,
     item_id: i16,
     timer: bool,
     persistent: bool,
     target_all: bool,
     reset: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_PERSISTENT_ITEM,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Item(item_id)),
-            (SET_PERSISTENT_ITEM, GDValue::Bool(persistent)),
-            (TARGET_ALL_PERSISTENT_ITEMS, GDValue::Bool(target_all)),
-            (RESET_ITEM_TO_0, GDValue::Bool(reset)),
-            (TIMER, GDValue::Bool(timer)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_PERSISTENT_ITEM);
+    obj.set_property(TARGET_ITEM, GDValue::Item(item_id));
+    obj.set_property(SET_PERSISTENT_ITEM, GDValue::Bool(persistent));
+    obj.set_property(TARGET_ALL_PERSISTENT_ITEMS, GDValue::Bool(target_all));
+    obj.set_property(RESET_ITEM_TO_0, GDValue::Bool(reset));
+    obj.set_property(TIMER, GDValue::Bool(timer));
+    obj
 }
 
 // spawners
@@ -1207,20 +1061,15 @@ pub fn persistent_item(
 /// * `target_group1`: target group 1
 /// * `target_group1`: target group 2
 pub fn random_trigger(
-    config: &GDObjConfig,
     chance: f64,
     target_group1: i16,
     target_group2: i16,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_RANDOM,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(target_group1)),
-            (TARGET_ITEM_2, GDValue::Group(target_group2)),
-            (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(chance)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_RANDOM);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group1));
+    obj.set_property(TARGET_ITEM_2, GDValue::Group(target_group2));
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(chance));
+    obj
 }
 
 /// Returns a spawn trigger
@@ -1233,7 +1082,6 @@ pub fn random_trigger(
 /// * `spawn_ordered`: Spawns constituents of group in the order of x-position
 /// * `preview_disable`: prevents the trigger's resulting spawns from being rendered in editor preview
 pub fn spawn_trigger(
-    config: &GDObjConfig,
     spawn_id: i16,
     delay: f64,
     delay_variation: f64,
@@ -1241,19 +1089,14 @@ pub fn spawn_trigger(
     spawn_ordered: bool,
     preview_disable: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_SPAWN,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(spawn_id)),
-            (SPAWN_DELAY, GDValue::Float(delay)),
-            (DISABLE_PREVIEW, GDValue::Bool(preview_disable)),
-            (SPAWN_ORDERED, GDValue::Bool(spawn_ordered)),
-            (SPAWN_DELAY_VARIATION, GDValue::Float(delay_variation)),
-            (RESET_REMAP, GDValue::Bool(reset_remap)),
-            // todo: the list of remaps
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_SPAWN);
+    obj.set_property(TARGET_ITEM, GDValue::Group(spawn_id));
+    obj.set_property(SPAWN_DELAY, GDValue::Float(delay));
+    obj.set_property(DISABLE_PREVIEW, GDValue::Bool(preview_disable));
+    obj.set_property(SPAWN_ORDERED, GDValue::Bool(spawn_ordered));
+    obj.set_property(SPAWN_DELAY_VARIATION, GDValue::Float(delay_variation));
+    obj.set_property(RESET_REMAP, GDValue::Bool(reset_remap));
+    obj
 }
 
 /// Returns an on-death trigger
@@ -1262,15 +1105,11 @@ pub fn spawn_trigger(
 /// * `target_group`: Spawns this group
 /// * `activate_group`: Activate this group (instead of toggling off)?
 #[inline(always)]
-pub fn on_death(config: &GDObjConfig, target_group: i16, activate_group: bool) -> GDObject {
-    GDObject::new(
-        TRIGGER_ON_DEATH,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (ACTIVATE_GROUP, GDValue::Bool(activate_group)),
-        ],
-    )
+pub fn on_death(target_group: i16, activate_group: bool) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_ON_DEATH);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(ACTIVATE_GROUP, GDValue::Bool(activate_group));
+    obj
 }
 
 /// Returns a particle spawner trigger
@@ -1285,7 +1124,6 @@ pub fn on_death(config: &GDObjConfig, target_group: i16, activate_group: bool) -
 /// * `scale_config`: (scale, variation) tuple that describes the scale of the particles + random offset range
 /// * `match_rotation`: makes all of the particles in the group be rotated in the same direction.
 pub fn spawn_particle(
-    config: &GDObjConfig,
     particle_group: i16,
     position_group: i16,
     position_offsets: Option<(i32, i32)>,
@@ -1294,36 +1132,27 @@ pub fn spawn_particle(
     scale_config: Option<(f64, f64)>,
     match_rotation: bool,
 ) -> GDObject {
-    let mut properties = vec![
-        (TARGET_ITEM, GDValue::Group(particle_group)),
-        (TARGET_ITEM_2, GDValue::Group(position_group)),
-        (
-            MATCH_ROTATION_OF_SPAWNED_PARTICLES,
-            GDValue::Bool(match_rotation),
-        ),
-    ];
-
+    let mut obj = GDObject::from_id(TRIGGER_SPAWN_PARTICLE);
+    obj.set_property(TARGET_ITEM, GDValue::Group(particle_group));
+    obj.set_property(TARGET_ITEM_2, GDValue::Group(position_group));
+    obj.set_property(MATCH_ROTATION_OF_SPAWNED_PARTICLES, GDValue::Bool(match_rotation));
     if let Some((x, y)) = position_offsets {
-        properties.push((X_OFFSET_OF_SPAWNED_PARTICLES, GDValue::Int(x)));
-        properties.push((Y_OFFSET_OF_SPAWNED_PARTICLES, GDValue::Int(y)));
+        obj.set_property(X_OFFSET_OF_SPAWNED_PARTICLES, GDValue::Int(x));
+        obj.set_property(Y_OFFSET_OF_SPAWNED_PARTICLES, GDValue::Int(y));
     }
-
     if let Some((x, y)) = position_variation {
-        properties.push((X_OFFSET_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Int(x)));
-        properties.push((Y_OFFSET_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Int(y)));
+        obj.set_property(X_OFFSET_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Int(x));
+        obj.set_property(Y_OFFSET_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Int(y));
     }
-
     if let Some((rot, var)) = rotation_config {
-        properties.push((ROTATION_OF_SPAWNED_PARTICLES, GDValue::Int(rot)));
-        properties.push((ROTATION_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Int(var)));
+        obj.set_property(ROTATION_OF_SPAWNED_PARTICLES, GDValue::Int(rot));
+        obj.set_property(ROTATION_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Int(var));
     }
-
     if let Some((scale, var)) = scale_config {
-        properties.push((SCALE_OF_SPAWNED_PARTICLES, GDValue::Float(scale)));
-        properties.push((SCALE_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Float(var)));
+        obj.set_property(SCALE_OF_SPAWNED_PARTICLES, GDValue::Float(scale));
+        obj.set_property(SCALE_VARIATION_OF_SPAWNED_PARTICLES, GDValue::Float(var));
     }
-
-    GDObject::new(TRIGGER_SPAWN_PARTICLE, config, properties)
+    obj
 }
 
 // collision blocks
@@ -1334,15 +1163,11 @@ pub fn spawn_particle(
 /// * `id`: Collision block ID
 /// * `dynamic`: Does this block register collisions with other collision blocks?
 #[inline(always)]
-pub fn collision_block(config: &GDObjConfig, id: i16, dynamic: bool) -> GDObject {
-    GDObject::new(
-        COLLISION_BLOCK,
-        config,
-        vec![
-            (INPUT_ITEM_1, GDValue::Item(id)),
-            (DYNAMIC_BLOCK, GDValue::Bool(dynamic)),
-        ],
-    )
+pub fn collision_block(id: i16, dynamic: bool) -> GDObject {
+    let mut obj = GDObject::from_id(COLLISION_BLOCK);
+    obj.set_property(INPUT_ITEM_1, GDValue::Item(id));
+    obj.set_property(DYNAMIC_BLOCK, GDValue::Bool(dynamic));
+    obj
 }
 
 /// Returns a toggle block object
@@ -1355,24 +1180,19 @@ pub fn collision_block(config: &GDObjConfig, id: i16, dynamic: bool) -> GDObject
 /// * `spawn_only`: Spawn only without toggling?
 #[inline(always)]
 pub fn toggle_block(
-    config: &GDObjConfig,
     target_group: i16,
     activate_group: bool,
     claim_touch: bool,
     multi_activate: bool,
     spawn_only: bool,
 ) -> GDObject {
-    GDObject::new(
-        TOGGLE_BLOCK,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (ACTIVATE_GROUP, GDValue::Bool(activate_group)),
-            (MULTI_ACTIVATE, GDValue::Bool(multi_activate)),
-            (CLAIM_TOUCH, GDValue::Bool(claim_touch)),
-            (SPAWN_ONLY, GDValue::Bool(spawn_only)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TOGGLE_BLOCK);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(ACTIVATE_GROUP, GDValue::Bool(activate_group));
+    obj.set_property(MULTI_ACTIVATE, GDValue::Bool(multi_activate));
+    obj.set_property(CLAIM_TOUCH, GDValue::Bool(claim_touch));
+    obj.set_property(SPAWN_ONLY, GDValue::Bool(spawn_only));
+    obj
 }
 
 /// Returns a state block object
@@ -1381,15 +1201,11 @@ pub fn toggle_block(
 /// * `state_on`: Group that is activated when the player enters this block's hitbox
 /// * `state_off`: Group that is activated when the player exits this block's hitbox
 #[inline(always)]
-pub fn state_block(config: &GDObjConfig, state_on: i16, state_off: i16) -> GDObject {
-    GDObject::new(
-        COLLISION_STATE_BLOCK,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(state_on)),
-            (TARGET_ITEM_2, GDValue::Group(state_off)),
-        ],
-    )
+pub fn state_block(state_on: i16, state_off: i16) -> GDObject {
+    let mut obj = GDObject::from_id(COLLISION_STATE_BLOCK);
+    obj.set_property(TARGET_ITEM, GDValue::Group(state_on));
+    obj.set_property(TARGET_ITEM_2, GDValue::Group(state_off));
+    obj
 }
 
 /// Returns a collision trigger
@@ -1409,7 +1225,6 @@ pub fn state_block(config: &GDObjConfig, state_on: i16, state_off: i16) -> GDObj
 /// **Note**: At least one of the collider blocks must be dynamic for this collision to register.
 #[inline(always)]
 pub fn collision_trigger(
-    config: &GDObjConfig,
     collider1: i16,
     collider2: i16,
     target_id: i16,
@@ -1419,23 +1234,16 @@ pub fn collision_trigger(
     activate_group: bool,
     trigger_on_exit: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_COLLISION,
-        config,
-        vec![
-            (INPUT_ITEM_1, GDValue::Item(collider1)),
-            (INPUT_ITEM_2, GDValue::Item(collider2)),
-            (TARGET_ITEM, GDValue::Item(target_id)),
-            (CONTROLLING_PLAYER_1, GDValue::Bool(collide_player1)),
-            (CONTROLLING_PLAYER_2, GDValue::Bool(collide_player2)),
-            (
-                CONTROLLING_TARGET_PLAYER,
-                GDValue::Bool(collide_both_players),
-            ),
-            (ACTIVATE_GROUP, GDValue::Bool(activate_group)),
-            (TRIGGER_ON_EXIT, GDValue::Bool(trigger_on_exit)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_COLLISION);
+    obj.set_property(INPUT_ITEM_1, GDValue::Item(collider1));
+    obj.set_property(INPUT_ITEM_2, GDValue::Item(collider2));
+    obj.set_property(TARGET_ITEM, GDValue::Item(target_id));
+    obj.set_property(CONTROLLING_PLAYER_1, GDValue::Bool(collide_player1));
+    obj.set_property(CONTROLLING_PLAYER_2, GDValue::Bool(collide_player2));
+    obj.set_property(CONTROLLING_TARGET_PLAYER, GDValue::Bool(collide_both_players));
+    obj.set_property(ACTIVATE_GROUP, GDValue::Bool(activate_group));
+    obj.set_property(TRIGGER_ON_EXIT, GDValue::Bool(trigger_on_exit));
+    obj
 }
 
 /// Returns a collision trigger
@@ -1454,7 +1262,6 @@ pub fn collision_trigger(
 /// * `collide_both_players`: whether to check for collision between the two players instead of two collision blocks
 #[inline(always)]
 pub fn instant_coll_trigger(
-    config: &GDObjConfig,
     collider1: i16,
     collider2: i16,
     true_id: i16,
@@ -1463,22 +1270,15 @@ pub fn instant_coll_trigger(
     collide_player2: bool,
     collide_both_players: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_COLLISION,
-        config,
-        vec![
-            (INPUT_ITEM_1, GDValue::Item(collider1)),
-            (INPUT_ITEM_2, GDValue::Item(collider2)),
-            (TARGET_ITEM, GDValue::Item(true_id)),
-            (TARGET_ITEM_2, GDValue::Item(false_id)),
-            (CONTROLLING_PLAYER_1, GDValue::Bool(collide_player1)),
-            (CONTROLLING_PLAYER_2, GDValue::Bool(collide_player2)),
-            (
-                CONTROLLING_TARGET_PLAYER,
-                GDValue::Bool(collide_both_players),
-            ),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_COLLISION);
+    obj.set_property(INPUT_ITEM_1, GDValue::Item(collider1));
+    obj.set_property(INPUT_ITEM_2, GDValue::Item(collider2));
+    obj.set_property(TARGET_ITEM, GDValue::Item(true_id));
+    obj.set_property(TARGET_ITEM_2, GDValue::Item(false_id));
+    obj.set_property(CONTROLLING_PLAYER_1, GDValue::Bool(collide_player1));
+    obj.set_property(CONTROLLING_PLAYER_2, GDValue::Bool(collide_player2));
+    obj.set_property(CONTROLLING_TARGET_PLAYER, GDValue::Bool(collide_both_players));
+    obj
 }
 
 // time triggers
@@ -1499,7 +1299,6 @@ pub fn instant_coll_trigger(
 /// 	2. The `start_paused` option is on
 /// 	3. The timer is not currently counting
 pub fn time_trigger(
-    config: &GDObjConfig,
     start_time: f64,
     stop_time: f64,
     pause_when_reached: bool,
@@ -1510,21 +1309,17 @@ pub fn time_trigger(
     start_paused: bool,
     dont_override: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_TIME,
-        config,
-        vec![
-            (START_TIME, GDValue::Float(start_time)),
-            (TARGET_TIME, GDValue::Float(stop_time)),
-            (PAUSE_AT_TARGET_TIME, GDValue::Bool(pause_when_reached)),
-            (TIME_VALUE_MULTIPLER, GDValue::Float(time_mod)),
-            (INPUT_ITEM_1, GDValue::Item(timer_id)),
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (IGNORE_TIMEWARP, GDValue::Bool(ignore_timewarp)),
-            (START_PAUSED_TIMER, GDValue::Bool(start_paused)),
-            (DONT_OVERRIDE, GDValue::Bool(dont_override)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_TIME);
+    obj.set_property(START_TIME, GDValue::Float(start_time));
+    obj.set_property(TARGET_TIME, GDValue::Float(stop_time));
+    obj.set_property(PAUSE_AT_TARGET_TIME, GDValue::Bool(pause_when_reached));
+    obj.set_property(TIME_VALUE_MULTIPLER, GDValue::Float(time_mod));
+    obj.set_property(INPUT_ITEM_1, GDValue::Item(timer_id));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(IGNORE_TIMEWARP, GDValue::Bool(ignore_timewarp));
+    obj.set_property(START_PAUSED_TIMER, GDValue::Bool(start_paused));
+    obj.set_property(DONT_OVERRIDE, GDValue::Bool(dont_override));
+    obj
 }
 
 /// Returns a time control trigger
@@ -1533,15 +1328,11 @@ pub fn time_trigger(
 /// * `id`: Timer ID
 /// * `stop`: If enabled, stops the timer; otherwise, starts the timer.
 #[inline(always)]
-pub fn time_control(config: &GDObjConfig, id: i16, stop: bool) -> GDObject {
-    GDObject::new(
-        TRIGGER_TIME_CONTROL,
-        config,
-        vec![
-            (INPUT_ITEM_1, GDValue::Item(id)),
-            (STOP_TIME_COUNTER, GDValue::Bool(stop)),
-        ],
-    )
+pub fn time_control(id: i16, stop: bool) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_TIME_CONTROL);
+    obj.set_property(INPUT_ITEM_1, GDValue::Item(id));
+    obj.set_property(STOP_TIME_COUNTER, GDValue::Bool(stop));
+    obj
 }
 
 /// Returns a time event trigger
@@ -1553,22 +1344,17 @@ pub fn time_control(config: &GDObjConfig, id: i16, stop: bool) -> GDObject {
 /// * `multi_activate`: Should this event be triggerable multiple times?
 #[inline(always)]
 pub fn time_event(
-    config: &GDObjConfig,
     id: i16,
     target_group: i16,
     target_time: f64,
     multi_activate: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_TIME_EVENT,
-        config,
-        vec![
-            (INPUT_ITEM_1, GDValue::Group(id)),
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (TARGET_TIME, GDValue::Float(target_time)),
-            (MULTIACTIVATABLE_TIME_EVENT, GDValue::Bool(multi_activate)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_TIME_EVENT);
+    obj.set_property(INPUT_ITEM_1, GDValue::Group(id));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(TARGET_TIME, GDValue::Float(target_time));
+    obj.set_property(MULTIACTIVATABLE_TIME_EVENT, GDValue::Bool(multi_activate));
+    obj
 }
 
 // camera triggers
@@ -1580,21 +1366,15 @@ pub fn time_event(
 /// * `time`: Time to zoom
 /// * `easing`: Zoom easing config. See [`MoveEasing`] struct.
 pub fn camera_zoom(
-    config: &GDObjConfig,
     zoom: f64,
     time: f64,
     easing: Option<(MoveEasing, f64)>,
 ) -> GDObject {
-    let mut properties = vec![
-        (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(time)),
-        (CAMERA_ZOOM, GDValue::Float(zoom)),
-    ];
-
-    if let Some((easing, rate)) = easing {
-        properties.push((MOVE_EASING, GDValue::Int(easing as i32)));
-        properties.push((EASING_RATE, GDValue::Float(rate)));
-    }
-    GDObject::new(TRIGGER_CAMERA_ZOOM, config, properties)
+    let mut obj = GDObject::from_id(TRIGGER_CAMERA_ZOOM);
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(time));
+    obj.set_property(CAMERA_ZOOM, GDValue::Float(zoom));
+    add_easing_obj(&mut obj, easing);
+    obj
 }
 
 /// Returns a camera guide object
@@ -1606,22 +1386,17 @@ pub fn camera_zoom(
 /// * `opacity`: Opacity of guidelines
 #[inline(always)]
 pub fn camera_guide(
-    config: &GDObjConfig,
     zoom: f64,
     offset_x: i32,
     offset_y: i32,
     opacity: f64,
 ) -> GDObject {
-    GDObject::new(
-        CAMERA_GUIDE,
-        config,
-        vec![
-            (MOVE_UNITS_X, GDValue::Int(offset_x)),
-            (MOVE_UNITS_Y, GDValue::Int(offset_y)),
-            (CAMERA_ZOOM, GDValue::Float(zoom)),
-            (CAMERA_GUIDE_PREVIEW_OPACITY, GDValue::Float(opacity)),
-        ],
-    )
+    let mut obj = GDObject::from_id(CAMERA_GUIDE);
+    obj.set_property(MOVE_UNITS_X, GDValue::Int(offset_x));
+    obj.set_property(MOVE_UNITS_Y, GDValue::Int(offset_y));
+    obj.set_property(CAMERA_ZOOM, GDValue::Float(zoom));
+    obj.set_property(CAMERA_GUIDE_PREVIEW_OPACITY, GDValue::Float(opacity));
+    obj
 }
 
 // im too lazy to organise ts
@@ -1636,24 +1411,19 @@ pub fn camera_guide(
 /// * `follow_group`: Group that is being followed
 #[inline(always)]
 pub fn follow_trigger(
-    config: &GDObjConfig,
     x_mod: f64,
     y_mod: f64,
     follow_time: f64,
     target_group: i16,
     follow_group: i16,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_FOLLOW,
-        config,
-        vec![
-            (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(follow_time)),
-            (XAXIS_FOLLOW_MOD, GDValue::Float(x_mod)),
-            (YAXIS_FOLLOW_MOD, GDValue::Float(y_mod)),
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (TARGET_ITEM_2, GDValue::Group(follow_group)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_FOLLOW);
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(follow_time));
+    obj.set_property(XAXIS_FOLLOW_MOD, GDValue::Float(x_mod));
+    obj.set_property(YAXIS_FOLLOW_MOD, GDValue::Float(y_mod));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(TARGET_ITEM_2, GDValue::Group(follow_group));
+    obj
 }
 
 /// Returns an animate trigger object
@@ -1662,45 +1432,36 @@ pub fn follow_trigger(
 /// * `target_group`: Objects to animate
 /// * `animation`: Animation ID, provided in [`Anim`] enum
 #[inline(always)]
-pub fn animate_trigger(config: &GDObjConfig, target_group: i16, animation: Anim) -> GDObject {
-    GDObject::new(
-        TRIGGER_ANIMATE,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (ANIMATION_ID, GDValue::Int(animation.as_i32())),
-        ],
-    )
+pub fn animate_trigger(target_group: i16, animation: Anim) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_ANIMATE);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(ANIMATION_ID, GDValue::Int(animation.as_i32()));
+    obj
 }
 
 /// Returns a count trigger object
 /// # Arguments
-/// * `config`: General object options, such as position and scale
-/// * `item_id`: Checks this item
-/// * `target_id`: Target group to activate
-/// * `target_count`: Target count of item at `item_id`
-/// * `activate_group`: Whether or not to activate the target group
+/// * `target_item`: The item/counter to watch
+/// * `target_group`: Target group to activate when the count is reached
+/// * `target_count`: Target count value that triggers activation
+/// * `activate_group`: Whether to activate or deactivate the target group
 /// * `multi_activate`: Whether or not this trigger is multi-activatable
 #[inline(always)]
 pub fn count_trigger(
-    config: &GDObjConfig,
-    item_id: i16,
-    target_id: i16,
+    target_item: Item,
+    target_group: i16,
     target_count: i32,
     activate_group: bool,
     multi_activate: bool,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_COUNT,
-        config,
-        vec![
-            (INPUT_ITEM_1, GDValue::Item(item_id)),
-            (TARGET_ITEM, GDValue::Group(target_id)),
-            (TARGET_COUNT, GDValue::Int(target_count)),
-            (ACTIVATE_GROUP, GDValue::Bool(activate_group)),
-            (MULTI_ACTIVATE, GDValue::Bool(multi_activate)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_COUNT);
+    obj.set_property(INPUT_ITEM_1, GDValue::Item(target_item.id()));
+    obj.set_property(TARGET_ITEM_TYPE, GDValue::Int(target_item.get_type_as_i32()));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(TARGET_COUNT, GDValue::Int(target_count));
+    obj.set_property(ACTIVATE_GROUP, GDValue::Bool(activate_group));
+    obj.set_property(MULTI_ACTIVATE, GDValue::Bool(multi_activate));
+    obj
 }
 
 /// Returns an advanced random trigger
@@ -1711,15 +1472,10 @@ pub fn count_trigger(
 /// precentage-based. Two groups with the same relative chance will have the same
 /// (50-50) chance to be triggered
 #[inline(always)]
-pub fn advanced_random_trigger(config: &GDObjConfig, probabilities: Vec<(i16, i32)>) -> GDObject {
-    GDObject::new(
-        TRIGGER_ADVANCED_RANDOM,
-        config,
-        vec![(
-            RANDOM_PROBABLITIES_LIST,
-            GDValue::from_prob_list(probabilities),
-        )],
-    )
+pub fn advanced_random_trigger(probabilities: Vec<(i16, i32)>) -> GDObject {
+    let mut obj = GDObject::from_id(TRIGGER_ADVANCED_RANDOM);
+    obj.set_property(RANDOM_PROBABLITIES_LIST, GDValue::from_prob_list(probabilities));
+    obj
 }
 
 /// Returns a UI config trigger
@@ -1733,7 +1489,6 @@ pub fn advanced_random_trigger(config: &GDObjConfig, probabilities: Vec<(i16, i3
 /// * `y_ref_relative`: Whether or not the y-axis position scales with aspect ratio
 #[inline(always)]
 pub fn ui_config_trigger(
-    config: &GDObjConfig,
     target_group: i16,
     ui_reference_obj: i16,
     x_reference: UIReferencePos,
@@ -1741,18 +1496,14 @@ pub fn ui_config_trigger(
     x_ref_relative: bool,
     y_ref_relative: bool,
 ) -> GDObject {
-    GDObject::new(
-        UI_CONFIG,
-        config,
-        vec![
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (TARGET_ITEM_2, GDValue::Group(ui_reference_obj)),
-            (X_REFERENCE_POSITION, GDValue::Int(x_reference as i32)),
-            (Y_REFERENCE_POSITION, GDValue::Int(y_reference as i32 + 4)),
-            (X_REFERENCE_IS_RELATIVE, GDValue::Bool(x_ref_relative)),
-            (Y_REFERENCE_IS_RELATIVE, GDValue::Bool(y_ref_relative)),
-        ],
-    )
+    let mut obj = GDObject::from_id(UI_CONFIG);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(TARGET_ITEM_2, GDValue::Group(ui_reference_obj));
+    obj.set_property(X_REFERENCE_POSITION, GDValue::Int(x_reference as i32));
+    obj.set_property(Y_REFERENCE_POSITION, GDValue::Int(y_reference as i32 + 4));
+    obj.set_property(X_REFERENCE_IS_RELATIVE, GDValue::Bool(x_ref_relative));
+    obj.set_property(Y_REFERENCE_IS_RELATIVE, GDValue::Bool(y_ref_relative));
+    obj
 }
 
 /// Returns a rotate trigger
@@ -1768,7 +1519,6 @@ pub fn ui_config_trigger(
 /// * `bounding_box`: Optional vertices of a bounding box that limit the position of the rotation group.
 /// The tuple corresponds to the `MinX`, `MinY`, `MaxX`, `MaxY` group ids respectively in the rotate trigger.
 pub fn rotate_trigger(
-    config: &GDObjConfig,
     move_time: f64,
     rotation_mode: RotationMode,
     dynamic_mode: bool,
@@ -1778,62 +1528,51 @@ pub fn rotate_trigger(
     center_group_id: i16,
     bounding_box: Option<(i16, i16, i16, i16)>,
 ) -> GDObject {
-    let mut properties = vec![
-        (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(move_time)),
-        (DYNAMIC_MOVE, GDValue::Bool(dynamic_mode)),
-        (LOCK_OBJECT_ROTATION, GDValue::Bool(lock_object_rotation)),
-        (TARGET_ITEM, GDValue::Group(target_group)),
-        (TARGET_ITEM_2, GDValue::Group(center_group_id)),
-    ];
+    let mut obj = GDObject::from_id(TRIGGER_ROTATION);
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(move_time));
+    obj.set_property(DYNAMIC_MOVE, GDValue::Bool(dynamic_mode));
+    obj.set_property(LOCK_OBJECT_ROTATION, GDValue::Bool(lock_object_rotation));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(TARGET_ITEM_2, GDValue::Group(center_group_id));
 
     match rotation_mode {
         RotationMode::Aim(cfg) => {
-            properties.extend_from_slice(&[
-                (TARGET_MOVE_MODE, GDValue::Bool(true)),
-                (ROTATION_TARGET_ID, GDValue::Group(cfg.aim_target)),
-                (ROTATION_OFFSET, GDValue::Float(cfg.rot_offset)),
-            ]);
-
+            obj.set_property(TARGET_MOVE_MODE, GDValue::Bool(true));
+            obj.set_property(ROTATION_TARGET_ID, GDValue::Group(cfg.aim_target));
+            obj.set_property(ROTATION_OFFSET, GDValue::Float(cfg.rot_offset));
             if let Some(player) = cfg.player_target {
-                properties.push(match player {
-                    RotationPlayerTarget::Player1 => (CONTROLLING_PLAYER_1, GDValue::Bool(true)),
-                    RotationPlayerTarget::Player2 => (CONTROLLING_PLAYER_2, GDValue::Bool(true)),
-                });
+                obj.set_property(match player {
+                    RotationPlayerTarget::Player1 => CONTROLLING_PLAYER_1,
+                    RotationPlayerTarget::Player2 => CONTROLLING_PLAYER_2,
+                }, GDValue::Bool(true));
             }
         }
         RotationMode::Follow(cfg) => {
-            properties.extend_from_slice(&[
-                (DIRECTIONAL_MOVE_MODE, GDValue::Bool(true)),
-                (ROTATION_TARGET_ID, GDValue::Group(cfg.aim_target)),
-                (ROTATION_OFFSET, GDValue::Float(cfg.rot_offset)),
-            ]);
-
+            obj.set_property(DIRECTIONAL_MOVE_MODE, GDValue::Bool(true));
+            obj.set_property(ROTATION_TARGET_ID, GDValue::Group(cfg.aim_target));
+            obj.set_property(ROTATION_OFFSET, GDValue::Float(cfg.rot_offset));
             if let Some(player) = cfg.player_target {
-                properties.push(match player {
-                    RotationPlayerTarget::Player1 => (CONTROLLING_PLAYER_1, GDValue::Bool(true)),
-                    RotationPlayerTarget::Player2 => (CONTROLLING_PLAYER_2, GDValue::Bool(true)),
-                });
+                obj.set_property(match player {
+                    RotationPlayerTarget::Player1 => CONTROLLING_PLAYER_1,
+                    RotationPlayerTarget::Player2 => CONTROLLING_PLAYER_2,
+                }, GDValue::Bool(true));
             }
         }
         RotationMode::Default(cfg) => {
-            properties.extend_from_slice(&[
-                (ROTATE_DEGREES, GDValue::Float(cfg.degrees)),
-                (ROTATE_X360, GDValue::Int(cfg.x360)),
-            ]);
+            obj.set_property(ROTATE_DEGREES, GDValue::Float(cfg.degrees));
+            obj.set_property(ROTATE_X360, GDValue::Int(cfg.x360));
         }
     }
 
-    add_easing(&mut properties, easing);
+    add_easing_obj(&mut obj, easing);
     if let Some((min_x, min_y, max_x, max_y)) = bounding_box {
-        properties.extend_from_slice(&[
-            (MINX_ID, GDValue::Group(min_x)),
-            (MINY_ID, GDValue::Group(min_y)),
-            (MAXX_ID, GDValue::Group(max_x)),
-            (MAXY_ID, GDValue::Group(max_y)),
-        ]);
+        obj.set_property(MINX_ID, GDValue::Group(min_x));
+        obj.set_property(MINY_ID, GDValue::Group(min_y));
+        obj.set_property(MAXX_ID, GDValue::Group(max_x));
+        obj.set_property(MAXY_ID, GDValue::Group(max_y));
     }
 
-    GDObject::new(TRIGGER_ROTATION, config, properties)
+    obj
 }
 
 /// Returns a scale trigger
@@ -1851,7 +1590,6 @@ pub fn rotate_trigger(
 /// * `relative_scale`: Bases scaling on the center object
 /// * `relative_rotation`: Rotates the x and y axes too
 pub fn scale_trigger(
-    config: &GDObjConfig,
     x_scale: f64,
     y_scale: f64,
     div_by_value_x: bool,
@@ -1864,21 +1602,19 @@ pub fn scale_trigger(
     relative_scale: bool,
     relative_rotation: bool,
 ) -> GDObject {
-    let mut properties = vec![
-        (NEW_X_SCALE, GDValue::Float(x_scale)),
-        (NEW_Y_SCALE, GDValue::Float(y_scale)),
-        (DIV_BY_VALUE_X, GDValue::Bool(div_by_value_x)),
-        (DIV_BY_VALUE_Y, GDValue::Bool(div_by_value_y)),
-        (TARGET_ITEM, GDValue::Group(target_group)),
-        (TARGET_ITEM_2, GDValue::Group(center_group_id)),
-        (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(duration)),
-        (ONLY_MOVE, GDValue::Bool(only_move)),
-        (RELATIVE_SCALE, GDValue::Bool(relative_scale)),
-        (RELATIVE_ROTATION, GDValue::Bool(relative_rotation)),
-    ];
-
-    add_easing(&mut properties, easing);
-    GDObject::new(TRIGGER_SCALE, config, properties)
+    let mut obj = GDObject::from_id(TRIGGER_SCALE);
+    obj.set_property(NEW_X_SCALE, GDValue::Float(x_scale));
+    obj.set_property(NEW_Y_SCALE, GDValue::Float(y_scale));
+    obj.set_property(DIV_BY_VALUE_X, GDValue::Bool(div_by_value_x));
+    obj.set_property(DIV_BY_VALUE_Y, GDValue::Bool(div_by_value_y));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(TARGET_ITEM_2, GDValue::Group(center_group_id));
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(duration));
+    obj.set_property(ONLY_MOVE, GDValue::Bool(only_move));
+    obj.set_property(RELATIVE_SCALE, GDValue::Bool(relative_scale));
+    obj.set_property(RELATIVE_ROTATION, GDValue::Bool(relative_rotation));
+    add_easing_obj(&mut obj, easing);
+    obj
 }
 
 /// Returns a scale trigger
@@ -1892,7 +1628,6 @@ pub fn scale_trigger(
 /// * `target_group`: The group that is following the player's y-pos
 #[inline(always)]
 pub fn follow_player_y(
-    config: &GDObjConfig,
     speed: f64,
     delay: f64,
     offset: i32,
@@ -1900,18 +1635,14 @@ pub fn follow_player_y(
     move_time: f64,
     target_group: i16,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_FOLLOW_PLAYER_Y,
-        config,
-        vec![
-            (FOLLOW_SPEED, GDValue::Float(speed)),
-            (FOLLOW_DELAY, GDValue::Float(delay)),
-            (FOLLOW_OFFSET, GDValue::Int(offset)),
-            (MAX_FOLLOW_SPEED, GDValue::Float(max_speed)),
-            (DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(move_time)),
-            (TARGET_ITEM, GDValue::Group(target_group)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_FOLLOW_PLAYER_Y);
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(FOLLOW_SPEED, GDValue::Float(speed));
+    obj.set_property(FOLLOW_DELAY, GDValue::Float(delay));
+    obj.set_property(FOLLOW_OFFSET, GDValue::Int(offset));
+    obj.set_property(MAX_FOLLOW_SPEED, GDValue::Float(max_speed));
+    obj.set_property(DURATION_GROUP_TRIGGER_CHANCE, GDValue::Float(move_time));
+    obj
 }
 
 /// Returns a middleground config trigger
@@ -1919,22 +1650,19 @@ pub fn follow_player_y(
 /// * `config`: General object options, such as position and scale
 #[inline(always)]
 pub fn mg_config(
-    config: &GDObjConfig,
     offset_y: i32,
     easing: Option<(MoveEasing, f64)>,
 ) -> GDObject {
-    let mut properties = vec![(MOVE_UNITS_Y, GDValue::Int(offset_y))];
-    add_easing(&mut properties, easing);
-    GDObject::new(TRIGGER_MIDDLEGROUND_CONFIG, config, properties)
+    let mut obj = GDObject::from_id(TRIGGER_MIDDLEGROUND_CONFIG);
+    obj.set_property(MOVE_UNITS_Y, GDValue::Int(offset_y));
+    add_easing_obj(&mut obj, easing);
+    obj
 }
 
-// util fn to add easing to properties if it is specified
-fn add_easing(properties: &mut Vec<(u16, GDValue)>, easing: Option<(MoveEasing, f64)>) {
+fn add_easing_obj(obj: &mut GDObject, easing: Option<(MoveEasing, f64)>) {
     if let Some((easing, rate)) = easing {
-        properties.extend_from_slice(&[
-            (MOVE_EASING, GDValue::Easing(easing)),
-            (EASING_RATE, GDValue::Float(rate)),
-        ])
+        obj.set_property(MOVE_EASING, GDValue::Easing(easing));
+        obj.set_property(EASING_RATE, GDValue::Float(rate));
     }
 }
 
@@ -1942,23 +1670,18 @@ fn add_easing(properties: &mut Vec<(u16, GDValue)>, easing: Option<(MoveEasing, 
 /// # Arguments
 /// * `config`: General object options, such as position and scale
 pub fn event_trigger(
-    config: &GDObjConfig,
     target_group: i16,
     events: Vec<Event>,
     extra_id: i16,
     extra_id2: ExtraID2,
 ) -> GDObject {
-    GDObject::new(
-        TRIGGER_EVENT,
-        config,
-        vec![
-            (IS_INTERACTABLE, GDValue::Bool(true)),
-            (TARGET_ITEM, GDValue::Group(target_group)),
-            (EVENT_LISTENERS, GDValue::Events(events)),
-            (EVENT_EXTRA_ID, GDValue::Group(extra_id)),
-            (EVENT_EXTRA_ID_2, GDValue::Int(extra_id2 as i32)),
-        ],
-    )
+    let mut obj = GDObject::from_id(TRIGGER_EVENT);
+    obj.set_property(IS_INTERACTABLE, GDValue::Bool(true));
+    obj.set_property(TARGET_ITEM, GDValue::Group(target_group));
+    obj.set_property(EVENT_LISTENERS, GDValue::Events(events));
+    obj.set_property(EVENT_EXTRA_ID, GDValue::Group(extra_id));
+    obj.set_property(EVENT_EXTRA_ID_2, GDValue::Int(extra_id2 as i32));
+    obj
 }
 
 /* TODO: trigger constructors

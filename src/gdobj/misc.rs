@@ -1,39 +1,31 @@
-//! This module contains constructor for miscellaneous objects, like text or the default block
+//! This module contains constructors for miscellaneous objects, like text or the default block.
 //! ## ⚠️ Warning
 //! **This file is incomplete. More objects will be added in future releases.**
 use base64::{Engine, engine::general_purpose};
 
 use crate::gdobj::{
-    GDObjConfig, GDObject, GDValue,
+    GDObject, GDValue,
     ids::{
         objects::{DEFAULT_BLOCK, TEXT_OBJECT},
-        properties::*,
+        properties::{BASE64ENCODED_TEXT, KERNING},
     },
 };
 
-/// Returns a default block object.
-/// # Arguments
-/// `config`: Object config
+/// Returns a default block object pre-seeded with GD editor defaults.
 #[inline(always)]
-pub fn default_block(config: &GDObjConfig) -> GDObject {
-    GDObject::new(DEFAULT_BLOCK, config, vec![])
+pub fn default_block() -> GDObject {
+    GDObject::from_id(DEFAULT_BLOCK)
 }
 
-/// Returns a text object
+/// Returns a text object.
 /// # Arguments
-/// `config`: Object config
-/// `text`: Text in the objecty
-/// `kerning`: Spacing between chars. Default is 0
-pub fn text<T: AsRef<str>>(config: &GDObjConfig, text: T, kerning: i32) -> GDObject {
-    GDObject::new(
-        TEXT_OBJECT,
-        config,
-        vec![
-            (
-                BASE64ENCODED_TEXT,
-                GDValue::String(general_purpose::STANDARD.encode(text.as_ref().to_string())),
-            ),
-            (KERNING, GDValue::Int(kerning)),
-        ],
-    )
+/// * `text`: Text content of the object
+/// * `kerning`: Spacing between chars. Default is 0
+pub fn text<T: AsRef<str>>(text: T, kerning: i32) -> GDObject {
+    let mut obj = GDObject::from_id(TEXT_OBJECT);
+    obj.set_property(BASE64ENCODED_TEXT, GDValue::String(
+        general_purpose::STANDARD.encode(text.as_ref()),
+    ));
+    obj.set_property(KERNING, GDValue::Int(kerning));
+    obj
 }

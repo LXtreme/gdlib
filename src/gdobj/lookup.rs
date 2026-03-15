@@ -240,3 +240,19 @@ pub const PROPERTY_TABLE: Map<u16, (&'static str, GDObjPropType)> = phf_map! {
 pub fn get_property_type(p: u16) -> Option<GDObjPropType> {
     PROPERTY_TABLE.get(&p).map(|v| v.1)
 }
+
+/// Default property strings for GD objects, keyed by object ID.
+/// These match the defaults the GD editor uses when placing an object.
+/// Source: <https://github.com/UHDanke/gmdkit/blob/main/src/gmdkit/defaults/objects.py>
+///
+/// To add more entries, find the object string in gmdkit's objects.py and paste it as the value.
+/// The format is the same comma-separated property string used in level data.
+pub const OBJECT_DEFAULTS: Map<i32, &'static str> = phf_map! {
+    // Default block
+    1i32 => "1,1,2,0,3,0;",
+    // Colour trigger
+    29i32 => "1,29,2,0,3,0,36,1,7,255,8,255,9,255,10,0.5,35,1,23,1000;",
+    // Start pos
+    31i32 => "1,31,2,0,3,0,36,1,kA2,0,kA3,1,kA8,1,kA4,0,kA9,1,kA10,1,kA22,1,kA23,1,kA24,1,kA27,1,kA40,1,kA41,1,kA42,1,kA28,1,kA29,1,kA31,1,kA32,1,kA36,0,kA43,1,kA44,0,kA45,1,kA46,1,kA33,1,kA34,1,kA35,1,kA37,1,kA38,1,kA39,1,kA19,1,kA26,0,kA20,1,kA21,1,kA11,1;",
+    // ADD MORE ENTRIES HERE
+};
